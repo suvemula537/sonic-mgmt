@@ -9,6 +9,10 @@ from tests.transceiver.common.prerequisites import (
 
 logger = logging.getLogger(__name__)
 
+pytestmark = [
+    pytest.mark.topology('ptp-256')
+]
+
 
 # ──────────────────────────────────────────────────────────────────────
 # Transceiver presence verification via sfputil

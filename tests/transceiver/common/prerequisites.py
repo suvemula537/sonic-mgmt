@@ -154,7 +154,8 @@ def check_gold_firmware(duthost, port_attributes_dict):
     A port is in scope iff ``EEPROM_ATTRIBUTES.cmis_active_optical`` is True.
     For every in-scope port:
 
-      * ``CDB_FW_UPGRADE_ATTRIBUTES.gold_firmware_version`` MUST be defined -
+      * ``CDB_FW_UPGRADE_ATTRIBUTES.gold_firmware_version`` or -
+        * ``EEPROM_ATTRIBUTES.gold_firmware_version`` MUST be defined -
         a missing value is a failure (inventory gap).
       * the active firmware reported by the CLI MUST equal that value -
         otherwise the port is a failure (FW mismatch).
@@ -207,8 +208,16 @@ def check_gold_firmware(duthost, port_attributes_dict):
     matched = []
     failures = []
     for port in in_scope:
+        # gold_firmware_version is canonically defined under
+        # CDB_FW_UPGRADE_ATTRIBUTES, but for inventories that keep it alongside
+        # the rest of the EEPROM facts (e.g. in eeprom.json), fall back to
+        # EEPROM_ATTRIBUTES so this check works against either layout without
+        # forcing inventory churn.
         cdb_fw_attrs = port_attributes_dict[port].get(CDB_FW_UPGRADE_ATTRIBUTES_KEY, {})
         expected_fw = cdb_fw_attrs.get("gold_firmware_version")
+        if not expected_fw:
+            eeprom_attrs = port_attributes_dict[port].get(EEPROM_ATTRIBUTES_KEY, {})
+            expected_fw = eeprom_attrs.get("gold_firmware_version")
         if not expected_fw:
             failures.append(f"{port}: gold_firmware_version not configured")
             logger.warning("Port %s: cmis_active_optical=True but gold_firmware_version missing", port)
