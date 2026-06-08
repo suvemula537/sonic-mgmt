@@ -78,7 +78,7 @@
     "PORTCHANNEL_MEMBER": {
 {% set pcm_comma = joiner(",") %}
 {% for name, iface in host['interfaces'].items() %}
-{% if name.startswith('Ethernet') and iface is mapping and iface.get('lacp') is defined %}
+{% if name.startswith('Ethernet') and iface is mapping and 'lacp' in iface %}
 {% set pc_name = 'PortChannel' ~ iface['lacp'] %}
 {{ pcm_comma() }}
         "{{ pc_name }}|{{ name }}": {}
@@ -107,7 +107,7 @@
     "INTERFACE": {
 {% set iface_comma = joiner(",") %}
 {% for name, iface in host['interfaces'].items() %}
-{% if name.startswith('Ethernet') and (iface is not mapping or iface.get('lacp') is not defined) %}
+{% if name.startswith('Ethernet') and (iface is not mapping or 'lacp' not in iface) %}
 {{ iface_comma() }}
         "{{ name }}": {}
 {% if iface is mapping and iface.get('ipv4') %}
