@@ -6102,6 +6102,15 @@ wol:
       - "topo_type not in ['mx', 'm0']"
 
 #######################################
+#####            wred             #####
+#######################################
+wred/test_wred_counters.py:
+  skip:
+    reason: "WRED/ECN is not supported on KVM switches."
+    conditions:
+      - "asic_type in ['vs']"
+
+#######################################
 #####             zmq             #####
 #######################################
 
