@@ -1107,7 +1107,7 @@ def nbrhosts(enhance_inventory, ansible_adhoc, tbinfo, creds, request):
                     'multi_vrf_data': multi_vrf_data if multi_vrf_peer else None,
                 }
             )
-        elif "sonic" in neighbor_type:
+        elif "sonic" in neighbor_type and neighbor_type != "csonic":
             device = NeighborDevice(
                 {
                     'host': SonicHost(
