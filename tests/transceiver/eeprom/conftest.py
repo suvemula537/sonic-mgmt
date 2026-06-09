@@ -13,6 +13,30 @@ gold-FW mismatch should not skip EEPROM tests session-wide).
 
 import pytest
 
+from tests.transceiver.eeprom.cmis.test_cdb_background_mode import (
+    DEFAULT_STRESS_TEST_ITERATIONS,
+)
+
+
+def pytest_addoption(parser):
+    """Expose EEPROM-category-specific CLI options."""
+    parser.addoption(
+        "--cdb-stress-iters",
+        action="store",
+        type=int,
+        default=DEFAULT_STRESS_TEST_ITERATIONS,
+        help=(
+            "Override CDB firmware-version read iterations for "
+            "test_cdb_background_mode_stress_test. Used as the FALLBACK when "
+            "a port does not define EEPROM_ATTRIBUTES.cdb_stress_iteration_count "
+            "in the inventory (which is the primary source of truth, per "
+            "docs/testplan/transceiver/eeprom_test_plan.md). Default: "
+            f"{DEFAULT_STRESS_TEST_ITERATIONS}. Useful for one-off soak runs "
+            "without editing the inventory; per-port inventory values always "
+            "win over this flag."
+        ),
+    )
+
 
 @pytest.fixture(autouse=True, scope="session")
 def _eeprom_session_prerequisites(links_verified):
