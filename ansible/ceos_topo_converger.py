@@ -76,22 +76,29 @@ class SonicTopoConverger:
 
             for label in device_properties:
                 if label in labels:
-                    # Key the prime selection on (label, ASN) so peers sharing
-                    # a role but using distinct ASNs (e.g. the two ToRs on the
-                    # dpu topology, ASN 65200 vs 65201) each become their own
-                    # prime VM. Without the ASN in the key both would collapse
-                    # into a single ``router bgp <first-asn>`` process and the
-                    # second peer would never establish BGP (DUT expects the
-                    # other ASN). Topologies where every peer under a role
-                    # shares one ASN (t0/t1/t2/vpp/multi-asic-t1) collapse to
-                    # the same primes as before, so behavior is unchanged
-                    # there.
-                    asn = config[device].get("bgp", {}).get("asn")
-                    prime_key = (label, asn)
-                    if prime_key not in cur_prime_devs or create_new_prime:
-                        cur_prime_devs[prime_key] = device
+                    # Select one prime device per role (label). A single prime
+                    # cEOS hosts every merged sub-peer as its own VRF, and each
+                    # VRF carries its own ``local-as`` (see ceos_converged.j2 /
+                    # the converged branch of the per-role templates), so one
+                    # prime correctly serves sub-peers with DIFFERENT ASNs under
+                    # the same role -- the DUT establishes each session against
+                    # the per-VRF local-as.
+                    #
+                    # Do NOT add the ASN to this key. Keying on (label, ASN)
+                    # splits every distinct-ASN peer into its own prime, which
+                    # explodes the prime count on real multi-ASN fabrics
+                    # (t1-lag: 17, t1-lag-vpp: 17, t2: 49). Each converged cEOS
+                    # reserves 10G (roles/eos/tasks/ceos.yml), so that defeats
+                    # the purpose of convergence and exhausts testbed RAM,
+                    # surfacing as ADD_TOPOLOGY_FAILED. The dpu BGP regression
+                    # that originally motivated per-ASN keying was actually the
+                    # missing converged branch in dpu-tor.j2 (now fixed): with
+                    # correct per-VRF rendering, dpu converges to a single prime
+                    # serving both ToR ASNs.
+                    if label not in cur_prime_devs or create_new_prime:
+                        cur_prime_devs[label] = device
                         self.prime_devices.append(device)
-                    prime = cur_prime_devs[prime_key]
+                    prime = cur_prime_devs[label]
                     if prime not in self.prime_device_mapping:
                         self.prime_device_mapping[prime] = []
                     self.prime_device_mapping[prime].append(device)
