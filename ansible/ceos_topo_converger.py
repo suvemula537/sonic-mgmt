@@ -12,6 +12,7 @@ import sys
 
 CEOSLAB_INTF_LIMIT = 127  # 128, minus one for backplane interface
 BASE_VLAN_ID = 2000
+DEFAULT_MAX_FP_NUM = 4
 
 
 class ListIndentDumper(yaml.Dumper):
@@ -75,6 +76,25 @@ class SonicTopoConverger:
 
             for label in device_properties:
                 if label in labels:
+                    # Select one prime device per role (label). A single prime
+                    # cEOS hosts every merged sub-peer as its own VRF, and each
+                    # VRF carries its own ``local-as`` (see ceos_converged.j2 /
+                    # the converged branch of the per-role templates), so one
+                    # prime correctly serves sub-peers with DIFFERENT ASNs under
+                    # the same role -- the DUT establishes each session against
+                    # the per-VRF local-as.
+                    #
+                    # Do NOT add the ASN to this key. Keying on (label, ASN)
+                    # splits every distinct-ASN peer into its own prime, which
+                    # explodes the prime count on real multi-ASN fabrics
+                    # (t1-lag: 17, t1-lag-vpp: 17, t2: 49). Each converged cEOS
+                    # reserves 10G (roles/eos/tasks/ceos.yml), so that defeats
+                    # the purpose of convergence and exhausts testbed RAM,
+                    # surfacing as ADD_TOPOLOGY_FAILED. The dpu BGP regression
+                    # that originally motivated per-ASN keying was actually the
+                    # missing converged branch in dpu-tor.j2 (now fixed): with
+                    # correct per-VRF rendering, dpu converges to a single prime
+                    # serving both ToR ASNs.
                     if label not in cur_prime_devs or create_new_prime:
                         cur_prime_devs[label] = device
                         self.prime_devices.append(device)
@@ -226,10 +246,13 @@ class SonicTopoConverger:
 
         # We don't need to change the host_interfaces portion of the passed topo, so
         # copy
-        # it over as is.
-        key = "host_interfaces"
-        if key in old_topo:
-            new_topo[key] = old_topo[key].copy()
+        # it over as is.  The same applies to disabled_host_interfaces, which must be
+        # preserved so the DUT minigraph keeps those ports admin-down; dropping it
+        # turns previously-disabled host interfaces into active ports and breaks
+        # buffer/qos deployment checks (e.g. qos/test_buffer.py).
+        for key in ("host_interfaces", "disabled_host_interfaces"):
+            if key in old_topo:
+                new_topo[key] = old_topo[key].copy()
 
         key = "VMs"
         # Save off which vm had which interface index as we will need this later
@@ -256,6 +279,29 @@ class SonicTopoConverger:
         key = "configuration"
         new_topo[key] = old_topo[key].copy()
         new_topo["convergence_data"] = self.converge_peers(interface_indexes, offsets)
+
+        # After convergence, each prime cEOSLab peer needs one front-panel
+        # interface per merged sub-peer (each connects to one DUT FP port via
+        # one ``br-<vmname>-N`` OVS bridge). The default ``max_fp_num`` of 4
+        # works for stock topologies, but converged primes routinely hold many
+        # more (e.g. 16 on a t1-lag spine prime, 32 on a t2 T3 prime). Without
+        # bumping max_fp_num, ``create_bridges`` / ``ceos_network`` create only
+        # 4 br-VM-N bridges + 4 veth pairs into the cEOS container, and the
+        # subsequent ``vm_topology bind`` fails with "Too many vlans".
+        #
+        # Surface the required count as ``max_fp_num_provided`` at the topo
+        # root so ``roles/vm_set/tasks/start.yml`` (which already honors this
+        # override via set_fact) bumps max_fp_num for the whole vm_set. Cap at
+        # CEOSLAB_INTF_LIMIT to stay within cEOSLab's per-container interface
+        # ceiling, and never go below the default so single-vlan converged
+        # topologies (e.g. dpu) keep the existing minimum.
+        max_prime_vlans = max(
+            (len(vm.get("vlans", [])) for vm in new_topo["topology"]["VMs"].values()),
+            default=0,
+        )
+        required_fp_num = max(DEFAULT_MAX_FP_NUM, min(max_prime_vlans, CEOSLAB_INTF_LIMIT))
+        if required_fp_num > DEFAULT_MAX_FP_NUM:
+            self.converged_topo["max_fp_num_provided"] = required_fp_num
 
     def run(self) -> None:
         self.parse_properties()
